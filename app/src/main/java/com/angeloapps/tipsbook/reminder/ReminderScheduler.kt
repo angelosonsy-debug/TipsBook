@@ -83,12 +83,15 @@ object ReminderScheduler {
 
         val triggerAtMillis = next.toInstant().toEpochMilli()
         val operation = pendingIntent(context)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarmManager.canScheduleExactAlarms()) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation)
-            Log.i(TAG, "Exact reminder scheduled for $next")
-        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation)
-            Log.i(TAG, "Exact reminder scheduled for $next")
+        val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+        if (exactAllowed) {
+            try {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation)
+                Log.i(TAG, "Exact reminder scheduled for $next")
+            } catch (securityError: SecurityException) {
+                Log.w(TAG, "Exact alarm permission was revoked; falling back to inexact scheduling", securityError)
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation)
+            }
         } else {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation)
             Log.w(TAG, "Exact alarm access unavailable; using an inexact reminder for $next")
