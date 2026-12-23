@@ -48,10 +48,17 @@ class ReminderReceiver : BroadcastReceiver() {
                     today !in holidayDates &&
                     !now.toLocalTime().isBefore(endTime)
 
-                if (shouldNotify && hasNotificationPermission(appContext)) {
-                    showNotification(appContext)
-                } else if (shouldNotify) {
-                    Log.w(TAG, "Reminder fired but notification permission is not granted")
+                if (shouldNotify) {
+                    if (hasNotificationPermission(appContext)) {
+                        val delivered = showNotification(
+                            appContext,
+                            "موعد حساب التيبس",
+                            "قبل ما تنهي يومك، سجّل إجمالي التيبس اللي جمعته النهارده."
+                        )
+                        if (!delivered) Log.w(TAG, "Reminder channel is disabled")
+                    } else {
+                        Log.w(TAG, "Reminder fired but notification permission is not granted")
+                    }
                 }
 
                 // Re-arm the next eligible workday even if today's notification was suppressed.
@@ -64,69 +71,80 @@ class ReminderReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun hasNotificationPermission(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) return false
+    companion object {
+        private const val TAG = "TipsBookReminder"
+        private const val CHANNEL_ID = "tips_end_of_day"
+        private const val NOTIFICATION_ID = 4108
+        private const val OPEN_APP_REQUEST_CODE = 4109
 
-        return NotificationManagerCompat.from(context).areNotificationsEnabled()
-    }
-
-    private fun showNotification(context: Context) {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channelId = CHANNEL_ID
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    channelId,
-                    "تذكير نهاية يوم العمل",
-                    NotificationManager.IMPORTANCE_DEFAULT
-                ).apply {
-                    description = "تذكير بتسجيل إجمالي التيبس اليومي"
-                }
+        fun sendTestNotification(context: Context): Boolean {
+            val appContext = context.applicationContext
+            if (!hasNotificationPermission(appContext)) return false
+            return showNotification(
+                appContext,
+                "اختبار إشعارات دفتر التيبس",
+                "الإشعارات تعمل بشكل صحيح على هذا الجهاز."
             )
-            if (manager.getNotificationChannel(channelId)?.importance == NotificationManager.IMPORTANCE_NONE) {
-                Log.w(TAG, "Reminder notification channel is disabled by the user")
-                return
+        }
+
+        private fun hasNotificationPermission(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) return false
+
+            return NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }
+
+        private fun showNotification(context: Context, title: String, message: String): Boolean {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ID,
+                        "تذكير نهاية يوم العمل",
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    ).apply {
+                        description = "تذكير بتسجيل إجمالي التيبس اليومي"
+                    }
+                )
+                if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) {
+                    Log.w(TAG, "Reminder notification channel is disabled by the user")
+                    return false
+                }
+            }
+
+            val openAppIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            val contentPendingIntent = PendingIntent.getActivity(
+                context,
+                OPEN_APP_REQUEST_CODE,
+                openAppIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_small)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setContentIntent(contentPendingIntent)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .build()
+
+            return try {
+                NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+                true
+            } catch (securityError: SecurityException) {
+                Log.e(TAG, "Android denied notification delivery", securityError)
+                false
             }
         }
-
-        val openAppIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val contentPendingIntent = PendingIntent.getActivity(
-            context,
-            OPEN_APP_REQUEST_CODE,
-            openAppIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_notification_small)
-            .setContentTitle("موعد حساب التيبس")
-            .setContentText("قبل ما تنهي يومك، سجّل إجمالي التيبس اللي جمعته النهارده.")
-            .setContentIntent(contentPendingIntent)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .build()
-
-        try {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
-        } catch (securityError: SecurityException) {
-            Log.e(TAG, "Android denied notification delivery", securityError)
-        }
-    }
-
-    private companion object {
-        const val TAG = "TipsBookReminder"
-        const val CHANNEL_ID = "tips_end_of_day"
-        const val NOTIFICATION_ID = 4108
-        const val OPEN_APP_REQUEST_CODE = 4109
     }
 }
