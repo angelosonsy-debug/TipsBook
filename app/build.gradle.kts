@@ -73,7 +73,9 @@ kapt {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
-    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
+    // Keep Compose on 1.11.4: Compose 1.12+ requires compileSdk 37 and AGP 9.1+.
+    // This project intentionally stays on compileSdk 36 / AGP 8.13.2 / Kotlin 2.3.10.
+    val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
