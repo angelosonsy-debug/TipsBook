@@ -271,15 +271,16 @@ fun TipsBookApp(
                         onAddQuick = { amountMinor ->
                             scope.launch {
                                 try {
+                                    val currentDate = LocalDate.now(CAIRO_ZONE)
                                     val time = LocalTime.now(CAIRO_ZONE).withSecond(0).withNano(0).toString().take(5)
                                     dao.insertEntry(
                                         TipEntity(
                                             amountMinor = amountMinor,
-                                            tipDate = today.toString(),
+                                            tipDate = currentDate.toString(),
                                             tipTime = time
                                         )
                                     )
-                                    selectedDate = today
+                                    selectedDate = currentDate
                                     snackbar.showSnackbar("تم تسجيل ${formatMoney(amountMinor)} ج.م")
                                 } catch (error: Throwable) {
                                     snackbar.showSnackbar("تعذر تسجيل المعاملة: ${error.message ?: "خطأ غير معروف"}")
