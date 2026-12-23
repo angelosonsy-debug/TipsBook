@@ -100,6 +100,7 @@ import com.angeloapps.tipsbook.data.TipsDao
 import com.angeloapps.tipsbook.domain.PeriodStats
 import com.angeloapps.tipsbook.domain.StatsCalculator
 import com.angeloapps.tipsbook.reminder.ReminderScheduler
+import com.angeloapps.tipsbook.reminder.ReminderReceiver
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
@@ -355,6 +356,15 @@ fun TipsBookApp(
                                 } catch (error: Throwable) {
                                     snackbar.showSnackbar(error.message ?: "تعذر تحديث التذكير")
                                 }
+                            }
+                        },
+                        onTestNotification = {
+                            val delivered = ReminderReceiver.sendTestNotification(context)
+                            scope.launch {
+                                snackbar.showSnackbar(
+                                    if (delivered) "تم إرسال إشعار تجريبي؛ افحص شريط الإشعارات"
+                                    else "تعذر الإرسال: تحقق من إذن الإشعارات وقناة تذكير نهاية العمل من إعدادات الهاتف"
+                                )
                             }
                         }
                     )
@@ -702,7 +712,8 @@ private fun SettingsScreen(
     onExportCsv: () -> Unit,
     onImportJson: () -> Unit,
     onReminderPermissionRequired: () -> Unit,
-    onReminderToggle: (Boolean) -> Unit
+    onReminderToggle: (Boolean) -> Unit,
+    onTestNotification: () -> Unit
 ) {
     var workDays by remember(settings.workingDays) { mutableStateOf(settings.workingDays) }
     var trackingStart by remember(settings.trackingStartedOn) { mutableStateOf(runCatching { LocalDate.parse(settings.trackingStartedOn) }.getOrDefault(LocalDate.now(CAIRO_ZONE))) }
@@ -795,6 +806,14 @@ private fun SettingsScreen(
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                OutlinedButton(
+                    onClick = onTestNotification,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.NotificationsActive, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("اختبار الإشعار الآن")
+                }
             }
         }
         Spacer(Modifier.height(10.dp))
