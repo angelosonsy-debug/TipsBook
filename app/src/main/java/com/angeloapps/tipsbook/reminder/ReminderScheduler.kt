@@ -22,7 +22,7 @@ private val CAIRO_ZONE: ZoneId = ZoneId.of("Africa/Cairo")
 
 /**
  * Returns the next eligible reminder time. Kept pure so calendar rules can be unit-tested.
- * The one-minute buffer avoids immediately re-triggering an alarm while handling its broadcast.
+ * Only future times are eligible; a late alarm is advanced to the next selected workday.
  */
 internal fun nextReminderTime(
     now: ZonedDateTime,
@@ -41,7 +41,7 @@ internal fun nextReminderTime(
         .map { now.toLocalDate().plusDays(it) }
         .filter { it.dayOfWeek in settings.workingDays && it !in holidayDates }
         .map { date -> date.atTime(endTime).atZone(now.zone) }
-        .firstOrNull { it.isAfter(now.plusMinutes(1)) }
+        .firstOrNull { it.isAfter(now) }
 }
 
 object ReminderScheduler {
