@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -80,6 +81,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
@@ -87,6 +89,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.angeloapps.tipsbook.R
 import com.angeloapps.tipsbook.data.AppSettings
 import com.angeloapps.tipsbook.data.BackupManager
 import com.angeloapps.tipsbook.data.HolidayEntity
@@ -159,9 +162,16 @@ fun TipsBookApp(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         scope.launch {
-            snackbar.showSnackbar(
-                if (granted) "تم السماح بالإشعارات" else "الإشعارات غير مسموح بها؛ يمكنك تفعيلها من إعدادات الهاتف"
-            )
+            if (granted) {
+                try {
+                    settingsRepository.save(settings.copy(reminderEnabled = true))
+                    snackbar.showSnackbar("تم السماح بالإشعارات وتفعيل تذكير نهاية العمل")
+                } catch (error: Throwable) {
+                    snackbar.showSnackbar(error.message ?: "تعذر تفعيل التذكير")
+                }
+            } else {
+                snackbar.showSnackbar("لم يتم السماح بالإشعارات. يمكنك تفعيلها من إعدادات التطبيق ثم المحاولة مرة أخرى.")
+            }
         }
     }
     val exportJsonLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
@@ -203,9 +213,17 @@ fun TipsBookApp(
             topBar = {
                 TopAppBar(
                     title = {
-                        Column {
-                            Text("دفتر التيبس", fontWeight = FontWeight.Bold)
-                            Text("تسجيل ومتابعة يومية", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_tips_logo),
+                                contentDescription = "شعار دفتر التيبس",
+                                modifier = Modifier.size(42.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text("دفتر التيبس", fontWeight = FontWeight.Bold)
+                                Text("تسجيل ومتابعة يومية", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
@@ -231,21 +249,48 @@ fun TipsBookApp(
                 }
             },
             floatingActionButton = {
-                FloatingActionButton(onClick = {
-                    editingEntry = null
-                    showEntryDialog = true
-                }) {
-                    Icon(Icons.Filled.Add, contentDescription = "إضافة معاملة")
+                if (tab != AppTab.HOME) {
+                    FloatingActionButton(onClick = {
+                        editingEntry = null
+                        showEntryDialog = true
+                    }) {
+                        Icon(Icons.Filled.Add, contentDescription = "إضافة معاملة")
+                    }
                 }
             },
             containerColor = MaterialTheme.colorScheme.background
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when (tab) {
-                    AppTab.HOME -> HomeScreen(entries, settings, holidayDates, today, onAdd = {
-                        editingEntry = null
-                        showEntryDialog = true
-                    }, onOpenRecords = { selectedDate = today; tab = AppTab.RECORDS })
+                    AppTab.HOME -> HomeScreen(
+                        entries = entries,
+                        settings = settings,
+                        holidays = holidayDates,
+                        today = today,
+                        onAddQuick = { amountMinor ->
+                            scope.launch {
+                                try {
+                                    val time = LocalTime.now(CAIRO_ZONE).withSecond(0).withNano(0).toString().take(5)
+                                    dao.insertEntry(
+                                        TipEntity(
+                                            amountMinor = amountMinor,
+                                            tipDate = today.toString(),
+                                            tipTime = time
+                                        )
+                                    )
+                                    selectedDate = today
+                                    snackbar.showSnackbar("تم تسجيل ${formatMoney(amountMinor)} ج.م")
+                                } catch (error: Throwable) {
+                                    snackbar.showSnackbar("تعذر تسجيل المعاملة: ${error.message ?: "خطأ غير معروف"}")
+                                }
+                            }
+                        },
+                        onAddOther = {
+                            editingEntry = null
+                            showEntryDialog = true
+                        },
+                        onOpenRecords = { selectedDate = today; tab = AppTab.RECORDS }
+                    )
                     AppTab.RECORDS -> RecordsScreen(
                         entries = entries,
                         selectedDate = selectedDate,
@@ -300,6 +345,16 @@ fun TipsBookApp(
                         onReminderPermissionRequired = {
                             if (Build.VERSION.SDK_INT >= 33) {
                                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
+                        onReminderToggle = { enabled ->
+                            scope.launch {
+                                try {
+                                    settingsRepository.save(settings.copy(reminderEnabled = enabled))
+                                    snackbar.showSnackbar(if (enabled) "تم تفعيل تذكير نهاية العمل" else "تم إيقاف التذكير")
+                                } catch (error: Throwable) {
+                                    snackbar.showSnackbar(error.message ?: "تعذر تحديث التذكير")
+                                }
                             }
                         }
                     )
@@ -374,7 +429,8 @@ private fun HomeScreen(
     settings: AppSettings,
     holidays: Set<LocalDate>,
     today: LocalDate,
-    onAdd: () -> Unit,
+    onAddQuick: (Long) -> Unit,
+    onAddOther: () -> Unit,
     onOpenRecords: () -> Unit
 ) {
     val week = StatsCalculator.weekRange(today, settings.workingDays)
@@ -394,9 +450,32 @@ private fun HomeScreen(
                 Spacer(Modifier.height(8.dp))
                 Text("${formatMoney(todayStats.totalMinor)} ج.م", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = onAdd) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("إضافة معاملة") }
-                    OutlinedButton(onClick = onOpenRecords) { Text("سجل اليوم") }
+                Spacer(Modifier.height(6.dp))
+                Text("إضافة سريعة", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(20L, 50L, 100L).forEach { amount ->
+                        Button(
+                            onClick = { onAddQuick(amount * 100L) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("$amount ج.م", fontSize = 12.sp) }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(200L, 500L).forEach { amount ->
+                        Button(
+                            onClick = { onAddQuick(amount * 100L) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("$amount ج.م", fontSize = 12.sp) }
+                    }
+                    OutlinedButton(onClick = onAddOther, modifier = Modifier.weight(1f)) {
+                        Text("مبلغ آخر", fontSize = 12.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onOpenRecords, modifier = Modifier.fillMaxWidth()) {
+                    Text("سجل اليوم")
                 }
             }
         }
@@ -622,7 +701,8 @@ private fun SettingsScreen(
     onExportJson: () -> Unit,
     onExportCsv: () -> Unit,
     onImportJson: () -> Unit,
-    onReminderPermissionRequired: () -> Unit
+    onReminderPermissionRequired: () -> Unit,
+    onReminderToggle: (Boolean) -> Unit
 ) {
     var workDays by remember(settings.workingDays) { mutableStateOf(settings.workingDays) }
     var trackingStart by remember(settings.trackingStartedOn) { mutableStateOf(runCatching { LocalDate.parse(settings.trackingStartedOn) }.getOrDefault(LocalDate.now(CAIRO_ZONE))) }
@@ -687,8 +767,13 @@ private fun SettingsScreen(
                         Text(if (notificationsAllowed) "إذن الإشعارات متاح" else "إذن الإشعارات غير متاح لهذا التطبيق", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = reminderEnabled, onCheckedChange = { enabled ->
-                        reminderEnabled = enabled
-                        if (enabled && !notificationsAllowed && Build.VERSION.SDK_INT >= 33) onReminderPermissionRequired()
+                        if (enabled && !notificationsAllowed && Build.VERSION.SDK_INT >= 33) {
+                            // Wait for Android 13+ permission before persisting/enabling the alarm.
+                            onReminderPermissionRequired()
+                        } else {
+                            reminderEnabled = enabled
+                            onReminderToggle(enabled)
+                        }
                     })
                 }
                 Spacer(Modifier.height(6.dp))
@@ -700,7 +785,16 @@ private fun SettingsScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("وقت نهاية العمل: $workEnd")
                 }
-                Text("قد يتأخر Android في عرض التذكير قليلًا عند تفعيل توفير الطاقة.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "يُحفظ التفعيل أو الإيقاف فورًا. بعد السماح بالإشعارات سيُضبط التذكير تلقائيًا حسب أيام العمل والوقت المحدد.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "قد يؤخر Android الإشعار قليلًا عند تفعيل توفير الطاقة؛ لا يحتاج التطبيق إلى صلاحية المنبه الدقيق.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
         Spacer(Modifier.height(10.dp))
