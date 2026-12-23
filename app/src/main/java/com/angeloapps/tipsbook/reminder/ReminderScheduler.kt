@@ -2,6 +2,7 @@ package com.angeloapps.tipsbook.reminder
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.os.Build
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -80,12 +81,18 @@ object ReminderScheduler {
             return
         }
 
-        // Inexact/allow-while-idle alarms do not require SCHEDULE_EXACT_ALARM.
-        alarmManager.setAndAllowWhileIdle(
-            AlarmManager.RTC_WAKEUP,
-            next.toInstant().toEpochMilli(),
-            pendingIntent(context)
-        )
+        val triggerAtMillis = next.toInstant().toEpochMilli()
+        val operation = pendingIntent(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarmManager.canScheduleExactAlarms()) {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation)
+            Log.i(TAG, "Exact reminder scheduled for $next")
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation)
+            Log.i(TAG, "Exact reminder scheduled for $next")
+        } else {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation)
+            Log.w(TAG, "Exact alarm access unavailable; using an inexact reminder for $next")
+        }
         Log.i(TAG, "Next reminder scheduled for $next")
     }
 
