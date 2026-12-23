@@ -90,9 +90,9 @@ object ReminderScheduler {
     }
 
     private fun pendingIntent(context: Context): PendingIntent {
-        val intent = Intent(context, ReminderReceiver::class.java).apply {
-            action = "com.angeloapps.tipsbook.ACTION_END_OF_DAY_REMINDER"
-        }
+        // Keep the same PendingIntent identity used by earlier app versions so
+        // an app update updates the old alarm instead of creating a duplicate.
+        val intent = Intent(context, ReminderReceiver::class.java)
         return PendingIntent.getBroadcast(
             context,
             REQUEST_CODE,
