@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings as AndroidSettings
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -357,6 +359,16 @@ fun TipsBookApp(
                                 } catch (error: Throwable) {
                                     snackbar.showSnackbar(error.message ?: "تعذر تحديث التذكير")
                                 }
+                            }
+                        },
+                        onRequestExactAlarmPermission = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                context.startActivity(
+                                    Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
                             }
                         },
                         onTestNotification = {
@@ -714,6 +726,7 @@ private fun SettingsScreen(
     onImportJson: () -> Unit,
     onReminderPermissionRequired: () -> Unit,
     onReminderToggle: (Boolean) -> Unit,
+    onRequestExactAlarmPermission: () -> Unit,
     onTestNotification: () -> Unit
 ) {
     var workDays by remember(settings.workingDays) { mutableStateOf(settings.workingDays) }
@@ -807,6 +820,18 @@ private fun SettingsScreen(
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val exactAlarmAllowed = (context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager).canScheduleExactAlarms()
+                    OutlinedButton(onClick = onRequestExactAlarmPermission, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (exactAlarmAllowed) "صلاحية مواعيد التذكير الدقيقة مفعّلة" else "السماح بمواعيد التذكير الدقيقة")
+                    }
+                    Text(
+                        if (exactAlarmAllowed) "سيستخدم التطبيق منبّهًا دقيقًا للموعد المحدد."
+                        else "فعّل السماح بالمنبهات والتذكيرات من شاشة النظام حتى يصل التذكير في موعده بدقة.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 OutlinedButton(
                     onClick = onTestNotification,
                     modifier = Modifier.fillMaxWidth()
