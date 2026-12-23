@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.angeloapps.tipsbook.data.AppSettings
 import com.angeloapps.tipsbook.data.HolidayEntity
 import com.angeloapps.tipsbook.data.SettingsRepository
@@ -19,15 +20,45 @@ import kotlinx.coroutines.launch
 
 private val CAIRO_ZONE: ZoneId = ZoneId.of("Africa/Cairo")
 
+/**
+ * Returns the next eligible reminder time. Kept pure so calendar rules can be unit-tested.
+ * The one-minute buffer avoids immediately re-triggering an alarm while handling its broadcast.
+ */
+internal fun nextReminderTime(
+    now: ZonedDateTime,
+    settings: AppSettings,
+    holidays: List<HolidayEntity>
+): ZonedDateTime? {
+    if (!settings.reminderEnabled || settings.workingDays.isEmpty()) return null
+
+    val holidayDates = holidays.mapNotNull {
+        runCatching { LocalDate.parse(it.holidayDate) }.getOrNull()
+    }.toSet()
+    val endTime = runCatching { LocalTime.parse(settings.workEndTime) }
+        .getOrDefault(LocalTime.of(17, 0))
+
+    return (0L..21L).asSequence()
+        .map { now.toLocalDate().plusDays(it) }
+        .filter { it.dayOfWeek in settings.workingDays && it !in holidayDates }
+        .map { date -> date.atTime(endTime).atZone(now.zone) }
+        .firstOrNull { it.isAfter(now.plusMinutes(1)) }
+}
+
 object ReminderScheduler {
     private const val REQUEST_CODE = 4107
+    private const val TAG = "TipsBookReminder"
 
     fun scheduleNext(context: Context) {
+        val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
-            val appContext = context.applicationContext
-            val settings = SettingsRepository(appContext).settings.first()
-            val holidays = TipsDatabase.get(appContext).tipsDao().observeHolidays().first()
-            scheduleNextNow(appContext, settings, holidays)
+            try {
+                val settings = SettingsRepository(appContext).settings.first()
+                val holidays = TipsDatabase.get(appContext).tipsDao().observeHolidays().first()
+                scheduleNextNow(appContext, settings, holidays)
+            } catch (error: Exception) {
+                Log.e(TAG, "Unable to schedule the next reminder", error)
+                cancel(appContext)
+            }
         }
     }
 
@@ -42,34 +73,26 @@ object ReminderScheduler {
         holidays: List<HolidayEntity>
     ) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        if (!settings.reminderEnabled || settings.workingDays.isEmpty()) {
-            alarmManager.cancel(pendingIntent(context))
-            return
-        }
-
-        val holidayDates = holidays.mapNotNull { runCatching { LocalDate.parse(it.holidayDate) }.getOrNull() }.toSet()
-        val now = ZonedDateTime.now(CAIRO_ZONE)
-        val endTime = runCatching { LocalTime.parse(settings.workEndTime) }.getOrDefault(LocalTime.of(17, 0))
-        val next = (0L..21L).asSequence()
-            .map { now.toLocalDate().plusDays(it) }
-            .filter { it.dayOfWeek in settings.workingDays && it !in holidayDates }
-            .map { date -> date.atTime(endTime).atZone(CAIRO_ZONE) }
-            .firstOrNull { it.isAfter(now.plusMinutes(1)) }
+        val next = nextReminderTime(ZonedDateTime.now(CAIRO_ZONE), settings, holidays)
 
         if (next == null) {
             alarmManager.cancel(pendingIntent(context))
             return
         }
-        // Inexact/allow-while-idle alarm: no SCHEDULE_EXACT_ALARM permission is requested.
+
+        // Inexact/allow-while-idle alarms do not require SCHEDULE_EXACT_ALARM.
         alarmManager.setAndAllowWhileIdle(
             AlarmManager.RTC_WAKEUP,
             next.toInstant().toEpochMilli(),
             pendingIntent(context)
         )
+        Log.i(TAG, "Next reminder scheduled for $next")
     }
 
     private fun pendingIntent(context: Context): PendingIntent {
-        val intent = Intent(context, ReminderReceiver::class.java)
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            action = "com.angeloapps.tipsbook.ACTION_END_OF_DAY_REMINDER"
+        }
         return PendingIntent.getBroadcast(
             context,
             REQUEST_CODE,
