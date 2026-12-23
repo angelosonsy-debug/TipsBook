@@ -9,7 +9,7 @@
 - Gradle `8.13`
 - JDK `17`
 - `compileSdk = 36` و`targetSdk = 36` و`minSdk = 24`
-- Jetpack Compose + Material 3
+- Jetpack Compose + Material 3 (Compose BOM `2026.06.01`, Compose UI/Foundation `1.11.4`; pinned for API 36 compatibility)
 - Room للتخزين المحلي، وDataStore للإعدادات
 - AlarmManager للتذكير المحلي دون خادم خارجي
 
@@ -68,6 +68,11 @@ gradle wrapper --gradle-version 8.13 --distribution-type bin
 - تذكير محلي في أيام العمل فقط وفق توقيت `Africa/Cairo`.
 - تصدير نسخة JSON واستعادتها، وتصدير المعاملات CSV.
 - لا يحتاج التطبيق إلى إنترنت أو تسجيل دخول أو خادم.
+
+## توافق الإصدارات
+
+- لا ترفع Compose BOM تلقائيًا إلى أحدث إصدار دون مراجعة متطلبات `compileSdk` وAndroid Gradle Plugin؛ Compose `1.12.0` وما بعده يتطلب `compileSdk 37` وAGP `9.1+`.
+- قبل تحديث Kotlin أو AGP أو Compose أو Gradle، حدّثها كمجموعة متوافقة، ثم شغّل GitHub Actions وتأكد من نجاح اختبارات الوحدة و`lint` وبناء APK. لا تعتبر تحديثًا ناجحًا لمجرد نجاح Gradle Sync.
 
 ## ملاحظات
 
